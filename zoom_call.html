@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zoom Meeting Pro</title>
+    <style>
+        :root {
+            --zoom-dark: #161618;
+            --zoom-bar: #242424;
+            --zoom-tile: #000000;
+            --zoom-blue: #0e71eb;
+            --zoom-green: #2ecc71;
+            --zoom-red: #e74c3c;
+            --text-gray: #cccccc;
+            --sidebar-width: 320px;
+        }
+
+        body, html {
+            margin: 0; padding: 0;
+            background-color: var(--zoom-dark);
+            font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            color: white; overflow: hidden; height: 100%;
+        }
+
+        .zoom-container { display: flex; flex-direction: column; height: 100vh; }
+        .main-content { display: flex; flex-grow: 1; overflow: hidden; position: relative; }
+
+        /* --- VIDEO GRID --- */
+        .video-grid {
+            flex-grow: 1; display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 10px; padding: 60px 20px 20px 20px;
+            overflow-y: auto; align-content: center; transition: all 0.3s ease;
+        }
+
+        .video-tile {
+            background: var(--zoom-tile); border-radius: 8px;
+            position: relative; aspect-ratio: 16/9;
+            overflow: hidden; border: 2px solid transparent;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+        .video-tile.active-speaker { border-color: var(--zoom-green); }
+        .video-tile img, .video-tile video { width: 100%; height: 100%; object-fit: cover; transition: opacity 0.3s ease; }
+        #localVideo { transform: scaleX(-1); }
+        
+        .user-name { position: absolute; bottom: 8px; left: 8px; background: rgba(0, 0, 0, 0.5); padding: 2px 10px; border-radius: 2px; font-size: 12px; z-index: 5; }
+        .host-badge { position: absolute; top: 8px; right: 8px; background: var(--zoom-blue); color: white; padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: bold; z-index: 5; }
+
+        /* --- SIDEBARS --- */
+        .sidebar {
+            width: var(--sidebar-width); background: var(--zoom-bar);
+            border-left: 1px solid #333; display: none; flex-direction: column;
+            animation: slideIn 0.3s ease; z-index: 1000;
+        }
+        @keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+
+        .sidebar-header { padding: 15px; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+        .sidebar-content { flex-grow: 1; overflow-y: auto; padding: 15px; }
+        
+        #chatList { font-size: 13px; }
+        .msg { margin-bottom: 12px; }
+        .msg b { color: var(--zoom-blue); display: block; }
+        .chat-input-area { padding: 15px; border-top: 1px solid #333; }
+        .chat-input-area input { width: 100%; background: #111; border: 1px solid #444; color: white; padding: 10px; border-radius: 6px; box-sizing: border-box; outline: none; }
+
+        .p-item { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; font-size: 14px; }
+        .role-text { color: #888; font-size: 11px; margin-left: 5px; }
+        .p-icons { color: #888; display: flex; gap: 10px; }
+
+        /* --- MENUS --- */
+        #reactionMenu, #moreMenu {
+            display: none; position: absolute; bottom: 85px; 
+            background: var(--zoom-bar); border: 1px solid #444; 
+            border-radius: 8px; z-index: 2000; box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+        }
+        #reactionMenu { left: 50%; transform: translateX(-50%); padding: 10px 15px; border-radius: 30px; white-space: nowrap; }
+        #reactionMenu span { font-size: 1.5rem; padding: 0 8px; cursor: pointer; transition: 0.2s; display: inline-block; }
+        
+        #moreMenu { right: 20px; width: 200px; padding: 8px 0; }
+        .menu-item { padding: 10px 20px; cursor: pointer; font-size: 14px; display: flex; align-items: center; gap: 12px; }
+        .menu-item:hover { background: var(--zoom-blue); }
+
+        /* --- CONTROL BAR --- */
+        .control-bar { 
+            background: var(--zoom-bar); 
+            height: 75px; 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center; 
+            padding: 0 20px; 
+            border-top: 1px solid #333; 
+            z-index: 1100;
+        }
+        
+        .group { display: flex; align-items: center; height: 100%; }
+
+        .btn { 
+            background: none; border: none; color: var(--text-gray); 
+            display: flex; flex-direction: column; align-items: center; 
+            justify-content: center; padding: 5px; cursor: pointer; 
+            min-width: 75px; height: 100%; 
+        }
+        .btn:hover { background: #3c3c3c; border-radius: 6px; }
+        .btn i { font-size: 18px; margin-bottom: 4px; }
+        .btn span { font-size: 11px; white-space: nowrap; }
+        
+        .btn.off { color: var(--zoom-red); }
+
+        .btn-end { 
+            background: var(--zoom-red); color: white; border-radius: 6px; 
+            padding: 8px 20px; font-weight: bold; border: none; cursor: pointer;
+            margin-left: 10px;
+        }
+
+        .floating-emoji { position: absolute; bottom: 30px; left: 50%; font-size: 2.5rem; animation: floatUp 2s forwards; pointer-events: none; z-index: 100; }
+        @keyframes floatUp { 0% { opacity: 1; } 100% { transform: translate(-50%, -150px); opacity: 0; } }
+    </style>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+</head>
+<body>
+
+<div class="zoom-container">
+    <div class="main-content">
+        <div class="video-grid" id="mainGrid">
+            <div class="video-tile" id="myTile">
+                <div id="emojiLayer"></div>
+                <video id="localVideo" autoplay playsinline muted></video>
+                <div class="user-name">You <span style="font-size: 10px; color: #aaa;">(Co-host)</span></div>
+            </div>
+            <div class="video-tile active-speaker">
+                <div class="host-badge">HOST</div>
+                <img src="images/Senseiwa.webp">
+                <div class="user-name">Sensei Wa</div>
+            </div>
+            <div class="video-tile"><img src="images/image.webp"><div class="user-name">Jordan Lee</div></div>
+            <div class="video-tile"><img src="images/image.webp"><div class="user-name">Casey Smith</div></div>
+            <div class="video-tile"><img src="images/image.webp"><div class="user-name">Taylor Reed</div></div>
+            <div class="video-tile"><img src="images/image.webp"><div class="user-name">Morgan Page</div></div>
+            <div class="video-tile"><img src="images/image.webp"><div class="user-name">Riley Chen</div></div>
+        </div>
+
+        <div class="sidebar" id="participantsSidebar">
+            <div class="sidebar-header">
+                <span>Participants (7)</span>
+                <i class="fas fa-times" onclick="closeSidebars()" style="cursor:pointer"></i>
+            </div>
+            <div class="sidebar-content">
+                <div class="p-item">
+                    <span>Sensei Wa <span class="role-text">(Host)</span></span> 
+                    <div class="p-icons"><i class="fas fa-microphone-slash"></i> <i class="fas fa-video"></i></div>
+                </div>
+                <div class="p-item">
+                    <span>You <span class="role-text">(Co-host, me)</span></span> 
+                    <div class="p-icons"><i id="pMicYou" class="fas fa-microphone"></i> <i id="pVidYou" class="fas fa-video"></i></div>
+                </div>
+                <div class="p-item"><span>Jordan Lee</span> <div class="p-icons"><i class="fas fa-microphone-slash"></i></div></div>
+                <div class="p-item"><span>Casey Smith</span> <div class="p-icons"><i class="fas fa-microphone-slash"></i></div></div>
+                <div class="p-item"><span>Taylor Reed</span> <div class="p-icons"><i class="fas fa-microphone-slash"></i></div></div>
+                <div class="p-item"><span>Morgan Page</span> <div class="p-icons"><i class="fas fa-microphone-slash"></i></div></div>
+                <div class="p-item"><span>Riley Chen</span> <div class="p-icons"><i class="fas fa-microphone-slash"></i></div></div>
+            </div>
+        </div>
+
+        <div class="sidebar" id="chatSidebar">
+            <div class="sidebar-header">
+                <span>Chat</span>
+                <i class="fas fa-times" onclick="closeSidebars()" style="cursor:pointer"></i>
+            </div>
+            <div class="sidebar-content">
+                <div id="chatList">
+                    <div class="msg"><b>Sensei Wa (Host)</b> Welcome everyone! I'll be leading the session today.</div>
+                </div>
+            </div>
+            <div class="chat-input-area">
+                <input type="text" id="chatInput" placeholder="Type message..." onkeypress="if(event.key==='Enter') sendMessage()">
+            </div>
+        </div>
+    </div>
+
+    <div id="reactionMenu">
+        <span onclick="sendEmoji('😂')">😂</span><span onclick="sendEmoji('👏')">👏</span><span onclick="sendEmoji('❤️')">❤️</span><span onclick="sendEmoji('🎉')">🎉</span><span onclick="sendEmoji('✋')">✋</span>
+    </div>
+
+    <div id="moreMenu">
+        <div class="menu-item" onclick="alert('Recording started')"><i class="fas fa-circle" style="color:red"></i> Record</div>
+        <div class="menu-item"><i class="fas fa-shield-halved"></i> Security</div>
+        <div class="menu-item" onclick="closeMenus()"><i class="fas fa-cog"></i> Settings</div>
+    </div>
+
+    <div class="control-bar">
+        <div class="group">
+            <button class="btn" id="muteBtn" onclick="toggleMute()"><i class="fas fa-microphone"></i><span>Mute</span></button>
+            <button class="btn" id="videoBtn" onclick="toggleVideo()"><i class="fas fa-video"></i><span>Stop Video</span></button>
+        </div>
+        <div class="group">
+            <button class="btn" onclick="toggleSidebar('participants')"><i class="fas fa-users"></i><span>Participants</span></button>
+            <button class="btn" onclick="toggleSidebar('chat')"><i class="fas fa-comment-alt"></i><span>Chat</span></button>
+            <button class="btn" onclick="toggleMenu('reactionMenu')"><i class="fas fa-face-smile"></i><span>Reactions</span></button>
+            <button class="btn" onclick="toggleMenu('moreMenu')"><i class="fas fa-ellipsis"></i><span>More</span></button>
+        </div>
+        <div class="group">
+            <button class="btn-end" onclick="endCall()">End</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    let stream;
+    let isMuted = false;
+    let isVideoOff = false;
+
+    async function init() {
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+            document.getElementById('localVideo').srcObject = stream;
+        } catch(e) { console.log("Cam access denied"); }
+    }
+    init();
+
+    function toggleMute() {
+        if (!stream) return;
+        isMuted = !isMuted;
+        stream.getAudioTracks().forEach(track => track.enabled = !isMuted);
+        const btn = document.getElementById('muteBtn');
+        btn.classList.toggle('off', isMuted);
+        btn.querySelector('i').className = isMuted ? 'fas fa-microphone-slash' : 'fas fa-microphone';
+        btn.querySelector('span').innerText = isMuted ? 'Unmute' : 'Mute';
+        document.getElementById('pMicYou').className = isMuted ? 'fas fa-microphone-slash' : 'fas fa-microphone';
+    }
+
+    function toggleVideo() {
+        if (!stream) return;
+        isVideoOff = !isVideoOff;
+        stream.getVideoTracks().forEach(track => track.enabled = !isVideoOff);
+        document.getElementById('localVideo').style.opacity = isVideoOff ? "0" : "1";
+        const btn = document.getElementById('videoBtn');
+        btn.classList.toggle('off', isVideoOff);
+        btn.querySelector('i').className = isVideoOff ? 'fas fa-video-slash' : 'fas fa-video';
+        btn.querySelector('span').innerText = isVideoOff ? 'Start Video' : 'Stop Video';
+        document.getElementById('pVidYou').className = isVideoOff ? 'fas fa-video-slash' : 'fas fa-video';
+    }
+
+    function toggleSidebar(type) {
+        closeMenus();
+        const pSide = document.getElementById('participantsSidebar');
+        const cSide = document.getElementById('chatSidebar');
+        if(type === 'participants') {
+            const isVisible = pSide.style.display === 'flex';
+            closeSidebars();
+            pSide.style.display = isVisible ? 'none' : 'flex';
+        } else {
+            const isVisible = cSide.style.display === 'flex';
+            closeSidebars();
+            cSide.style.display = isVisible ? 'none' : 'flex';
+        }
+    }
+
+    function closeSidebars() {
+        document.getElementById('participantsSidebar').style.display = 'none';
+        document.getElementById('chatSidebar').style.display = 'none';
+    }
+
+    function sendMessage() {
+        const input = document.getElementById('chatInput');
+        if(!input.value.trim()) return;
+        const list = document.getElementById('chatList');
+        const div = document.createElement('div');
+        div.className = 'msg';
+        div.innerHTML = `<b>You (Co-host)</b> ${input.value}`;
+        list.appendChild(div);
+        input.value = '';
+        list.scrollTop = list.scrollHeight;
+    }
+
+    function toggleMenu(id) {
+        const menu = document.getElementById(id);
+        const current = menu.style.display;
+        closeMenus();
+        menu.style.display = (current === 'block') ? 'none' : 'block';
+    }
+
+    function closeMenus() {
+        document.getElementById('reactionMenu').style.display = 'none';
+        document.getElementById('moreMenu').style.display = 'none';
+    }
+
+    function sendEmoji(emoji) {
+        const layer = document.getElementById('emojiLayer');
+        const el = document.createElement('div');
+        el.className = 'floating-emoji';
+        el.innerText = emoji;
+        layer.appendChild(el);
+        setTimeout(() => el.remove(), 2000);
+        closeMenus();
+    }
+
+    function endCall() {
+        if(confirm("Leave meeting? (Host will stay)")) {
+            window.location.href = "index.html";
+        }
+    }
+</script>
+
+</body>
+</html>
